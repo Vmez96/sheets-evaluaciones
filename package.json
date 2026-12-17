@@ -1,0 +1,5 @@
+{
+  "name": "appscript-evaluaciones",
+  "private": true,
+  "scripts": { "test": "node tests/local.test.js" }
+}

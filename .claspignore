@@ -1,0 +1,6 @@
+**/*.md
+tests/**
+media/**
+node_modules/**
+.git/**
+package*.json

@@ -1,0 +1,1370 @@
+<!DOCTYPE html>
+<html data-theme="light">
+<head>
+  <base target="_top">
+  <!-- Carga de librerías -->
+  <link href="https://cdn.jsdelivr.net/npm/daisyui@4.12.2/dist/full.min.css" rel="stylesheet" type="text/css" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone@7.24.5/babel.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.js"></script>
+
+  <style>
+    @import url('https://rsms.me/inter/inter.css');
+    body { 
+      font-family: 'Inter', sans-serif; 
+    }
+    .search-dropdown { 
+      max-height: 200px; 
+      overflow-y: auto; 
+      z-index: 50; 
+    }
+    .table-row-clickable { 
+      cursor: pointer; 
+      transition: all 0.2s ease;
+    }
+    .table-row-clickable:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+    .sr-only:focus {
+      position: static;
+      width: auto;
+      height: auto;
+      padding: 0.5rem;
+      margin: 0;
+      overflow: visible;
+      clip: auto;
+      white-space: normal;
+    }
+    .chart-container {
+      position: relative;
+      height: 300px;
+    }
+    @media (max-width: 768px) {
+      .chart-container {
+        height: 250px;
+      }
+    }
+  </style>
+</head>
+<body class="bg-base-200">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useMemo, useRef, useCallback } = React;
+
+    // Componente de Toast
+    const Toast = ({ toast, onClose }) => {
+      useEffect(() => {
+        if (toast) {
+          const timer = setTimeout(onClose, 4000);
+          return () => clearTimeout(timer);
+        }
+      }, [toast, onClose]);
+
+      if (!toast) return null;
+
+      const getIcon = (type) => {
+        const icons = {
+          success: "M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z",
+          error: "M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z",
+          info: "M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z",
+          warning: "M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L3.732 16.5c-.77.833.192 2.5 1.732 2.5z"
+        };
+        return icons[type] || icons.info;
+      };
+
+      return (
+        <div className="toast toast-top toast-end z-50">
+          <div className={`alert alert-${toast.type} shadow-lg`}>
+            <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d={getIcon(toast.type)} />
+            </svg>
+            <span>{toast.message}</span>
+            <button onClick={onClose} className="btn btn-sm btn-circle btn-ghost">✕</button>
+          </div>
+        </div>
+      );
+    };
+
+    // Componente de búsqueda de empleados CORREGIDO
+    const EmployeeSearch = ({ employees, selectedEmployee, onEmployeeSelect, disabled }) => {
+      const [search, setSearch] = useState('');
+      const [isOpen, setIsOpen] = useState(false);
+      const dropdownRef = useRef(null);
+
+      // Sincronizar el input con el empleado seleccionado
+      useEffect(() => {
+        if (selectedEmployee && selectedEmployee !== 'Todos') {
+          setSearch(selectedEmployee);
+        } else {
+          setSearch('');
+        }
+      }, [selectedEmployee]);
+
+      const filteredEmployees = useMemo(() => {
+        if (!employees || !Array.isArray(employees)) return [];
+        return employees.filter(emp => 
+          emp && emp.toLowerCase().includes(search.toLowerCase())
+        );
+      }, [employees, search]);
+
+      useEffect(() => {
+        const handleClickOutside = (event) => {
+          if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
+            setIsOpen(false);
+          }
+        };
+        document.addEventListener("mousedown", handleClickOutside);
+        return () => document.removeEventListener("mousedown", handleClickOutside);
+      }, []);
+
+      const handleSelect = (employee) => {
+        onEmployeeSelect(employee);
+        setSearch(employee === 'Todos' ? '' : employee);
+        setIsOpen(false);
+      };
+
+      const handleInputChange = (e) => {
+        setSearch(e.target.value);
+        setIsOpen(true);
+        // Si el input está vacío, resetear a "Todos"
+        if (e.target.value === '') {
+          onEmployeeSelect('Todos');
+        }
+      };
+
+      return (
+        <div className="form-control w-full relative" ref={dropdownRef}>
+          <label className="label">
+            <span className="label-text">Empleado</span>
+          </label>
+          <div className="relative">
+            <input
+              type="text"
+              value={search}
+              onChange={handleInputChange}
+              onFocus={() => setIsOpen(true)}
+              placeholder="Buscar empleado..."
+              className="input input-bordered w-full pr-10"
+              disabled={disabled}
+            />
+            <button
+              type="button"
+              onClick={() => setIsOpen(!isOpen)}
+              className="absolute right-3 top-1/2 transform -translate-y-1/2"
+            >
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
+              </svg>
+            </button>
+          </div>
+          {isOpen && (
+            <ul className="absolute z-50 w-full mt-1 bg-base-100 shadow-lg rounded-box border border-base-300 max-h-60 overflow-auto">
+              <li>
+                <button
+                  onClick={() => handleSelect('Todos')}
+                  className="w-full text-left p-3 hover:bg-base-200 flex items-center gap-2"
+                >
+                  <span className="badge badge-outline">Todos</span>
+                  Todos los empleados
+                </button>
+              </li>
+              {filteredEmployees.map(emp => (
+                <li key={emp}>
+                  <button
+                    onClick={() => handleSelect(emp)}
+                    className={`w-full text-left p-3 hover:bg-base-200 ${selectedEmployee === emp ? 'bg-base-200' : ''}`}
+                  >
+                    {emp}
+                  </button>
+                </li>
+              ))}
+              {filteredEmployees.length === 0 && search && (
+                <li className="p-3 text-base-content/70 text-center">
+                  No se encontraron empleados
+                </li>
+              )}
+            </ul>
+          )}
+        </div>
+      );
+    };
+
+    // Modal de evaluación
+    const EvaluationModal = ({ evaluation, modalRef, onClose }) => {
+      const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
+      
+      const questionHeaders = useMemo(() => {
+        if (!evaluation) return [];
+        
+        return Object.keys(evaluation)
+          .filter(h => h && h.toString().match(/^\s*\[\d+\.\s*/))
+          .sort((a, b) => {
+            const aMatch = a.match(/\[(\d+)/);
+            const bMatch = b.match(/\[(\d+)/);
+            if (!aMatch || !bMatch) return 0;
+            return parseInt(aMatch[1]) - parseInt(bMatch[1]);
+          });
+      }, [evaluation]);
+
+      const handleDownload = useCallback(() => {
+  if (!evaluation) return;
+
+  // Leer URL del PDF desde la evaluación
+  const pdfUrl = evaluation['URL PDF'];
+
+  if (!pdfUrl || String(pdfUrl).trim() === '' ||
+      String(pdfUrl).toLowerCase() === 'null' ||
+      String(pdfUrl).toLowerCase() === 'undefined') {
+    alert('Esta evaluación no tiene PDF disponible');
+    return;
+  }
+
+  try {
+    const urlString = String(pdfUrl).trim();
+    // Abrir siempre en nueva pestaña, sea Drive, Docs o cualquier https
+    if (urlString.startsWith('http://') || urlString.startsWith('https://')) {
+      window.open(urlString, '_blank');
+    } else {
+      alert('URL del PDF no es válida');
+    }
+  } catch (error) {
+    console.error('Error al abrir PDF:', error);
+    alert('Error al abrir PDF: ' + error.message);
+  }
+}, [evaluation]);
+
+      if (!evaluation) {
+        return null;
+      }
+      
+      return (
+        <dialog id="evaluation_modal" className="modal" ref={modalRef}>
+          <div className="modal-box w-11/12 max-w-5xl max-h-[90vh] overflow-y-auto">
+            <form method="dialog">
+              <button 
+                className="btn btn-sm btn-circle btn-ghost absolute right-2 top-2" 
+                onClick={onClose}
+                type="button"
+              >
+                ✕
+              </button>
+            </form>
+            
+            <h3 className="font-bold text-2xl mb-6">Detalle de Evaluación</h3>
+            
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-6">
+              <div className="card bg-base-200 p-4">
+                <h4 className="font-semibold text-sm text-base-content/70">Empleado</h4>
+                <p className="text-lg">{evaluation['NOMBRE DEL EMPLEADO A EVALUAR'] || 'N/A'}</p>
+              </div>
+              <div className="card bg-base-200 p-4">
+                <h4 className="font-semibold text-sm text-base-content/70">Cargo</h4>
+                <p className="text-lg">{evaluation['CARGO DEL EMPLEADO A EVALUAR'] || 'N/A'}</p>
+              </div>
+              <div className="card bg-base-200 p-4">
+                <h4 className="font-semibold text-sm text-base-content/70">Nómina</h4>
+                <p className="text-lg">{evaluation['SELECCIONE NOMINA DEL EMPLEADO'] || 'N/A'}</p>
+              </div>
+              <div className="card bg-base-200 p-4">
+                <h4 className="font-semibold text-sm text-base-content/70">Fecha</h4>
+                <p className="text-lg">
+                  {evaluation['FECHA'] ? new Date(evaluation['FECHA']).toLocaleDateString('es-CO') : 'N/A'}
+                </p>
+              </div>
+              <div className="card bg-base-200 p-4">
+                <h4 className="font-semibold text-sm text-base-content/70">Evaluador</h4>
+                <p className="text-lg">{evaluation['Nombre Evaluador'] || 'N/A'}</p>
+              </div>
+              <div className="card bg-primary text-primary-content p-4">
+                <h4 className="font-semibold text-sm opacity-90">Puntuación Total</h4>
+                <p className="text-2xl font-bold">{evaluation['Puntuación Total'] || '0'}</p>
+              </div>
+            </div>
+
+            <div className="divider">Puntuación por Competencia</div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-2 text-sm">
+              {questionHeaders.map(header => (
+                <div key={header} className="flex justify-between items-center border-b border-base-300 py-2">
+                  <span className="text-base-content/80 flex-1 pr-4" title={header.trim()}>
+                    {header.trim().substring(0, 40)}{header.trim().length > 40 ? '...' : ''}
+                  </span>
+                  <span className="font-bold badge badge-outline">{evaluation[header] || '0'}</span>
+                </div>
+              ))}
+            </div>
+
+            <div className="divider">Comentarios</div>
+            <div className="card bg-base-200">
+              <div className="card-body">
+                <p className="text-base-content/90">
+                  {evaluation['Comentarios'] || 'Sin comentarios adicionales.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="modal-action">
+              <button 
+                className="btn btn-primary gap-2" 
+                onClick={handleDownload} 
+                disabled={isGeneratingPdf}
+                type="button"
+              >
+                {isGeneratingPdf ? (
+                  <span className="loading loading-spinner loading-sm"></span>
+                ) : (
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                  </svg>
+                )}
+                {isGeneratingPdf ? 'Generando...' : 'Abrir PDF'}
+              </button>
+              <form method="dialog">
+                <button className="btn btn-outline" onClick={onClose} type="button">Cerrar</button>
+              </form>
+            </div>
+          </div>
+        </dialog>
+      );
+    };
+
+    // KPI Card mejorado
+    const EnhancedKpiCard = ({ title, value, icon, trend, color = "primary", description }) => (
+      <div className="stat bg-base-100 rounded-lg shadow">
+        <div className={`stat-figure text-${color}`}>
+          {icon}
+        </div>
+        <div className="stat-title">{title}</div>
+        <div className="stat-value text-2xl lg:text-3xl" title={value}>
+          {typeof value === 'string' && value.length > 10 ? `${value.substring(0, 10)}...` : value}
+        </div>
+        {trend !== undefined && (
+          <div className={`stat-desc ${trend >= 0 ? 'text-success' : 'text-error'}`}>
+            <span className="inline-flex items-center gap-1">
+              {trend >= 0 ? '↗︎' : '↘︎'} {Math.abs(trend)}%
+              <span className="text-base-content/70">vs anterior</span>
+            </span>
+          </div>
+        )}
+        {description && (
+          <div className="stat-desc text-base-content/70">{description}</div>
+        )}
+      </div>
+    );
+
+    // Componente de gráfico mejorado
+    const ChartComponent = ({ title, chartConfig, data, onClick, description }) => {
+      const chartRef = useRef(null);
+      const chartInstanceRef = useRef(null);
+
+      useEffect(() => {
+        if (!chartRef.current || !data) return;
+
+        if (chartInstanceRef.current) {
+          chartInstanceRef.current.destroy();
+        }
+
+        const ctx = chartRef.current.getContext('2d');
+        chartInstanceRef.current = new Chart(ctx, chartConfig(data, onClick));
+
+        return () => {
+          if (chartInstanceRef.current) {
+            chartInstanceRef.current.destroy();
+          }
+        };
+      }, [data, chartConfig, onClick]);
+
+      return (
+        <div className="card bg-base-100 shadow-xl">
+          <div className="card-body">
+            <h2 className="card-title text-lg">{title}</h2>
+            {description && (
+              <p className="text-sm text-base-content/70 mb-4">{description}</p>
+            )}
+            <div className="chart-container">
+              <canvas ref={chartRef}></canvas>
+            </div>
+          </div>
+        </div>
+      );
+    };
+
+    // Componente de navegación por tabs
+    const TabNavigation = ({ activeTab, onTabChange }) => (
+      <div className="tabs tabs-boxed mb-8 bg-base-200 p-1" role="tablist">
+        <button 
+          className={`tab tab-lg flex-1 gap-2 ${activeTab === 'resumen' ? 'tab-active' : ''}`}
+          onClick={() => onTabChange('resumen')}
+          role="tab"
+          aria-selected={activeTab === 'resumen'}
+        >
+          <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+            <path d="M3 4a1 1 0 011-1h12a1 1 0 011 1v2a1 1 0 01-1 1H4a1 1 0 01-1-1V4zM3 10a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H4a1 1 0 01-1-1v-6zM14 9a1 1 0 00-1 1v6a1 1 0 001 1h2a1 1 0 001-1v-6a1 1 0 00-1-1h-2z"/>
+          </svg>
+          <span className="hidden sm:inline">Resumen Gráfico</span>
+          <span className="sm:hidden">Resumen</span>
+        </button>
+        <button 
+          className={`tab tab-lg flex-1 gap-2 ${activeTab === 'analisis' ? 'tab-active' : ''}`}
+          onClick={() => onTabChange('analisis')}
+          role="tab"
+          aria-selected={activeTab === 'analisis'}
+        >
+          <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+            <path d="M2 11a1 1 0 011-1h2a1 1 0 011 1v5a1 1 0 01-1 1H3a1 1 0 01-1-1v-5zM8 7a1 1 0 011-1h2a1 1 0 011 1v9a1 1 0 01-1 1H9a1 1 0 01-1-1V7zM14 4a1 1 0 011-1h2a1 1 0 011 1v12a1 1 0 01-1 1h-2a1 1 0 01-1-1V4z"/>
+          </svg>
+          <span className="hidden sm:inline">Análisis Detallado</span>
+          <span className="sm:hidden">Análisis</span>
+        </button>
+      </div>
+    );
+
+    // Componente de paginación mejorado
+    const Pagination = ({ currentPage, totalPages, onPageChange, totalItems, itemsPerPage }) => {
+      const pageNumbers = useMemo(() => {
+        const pages = [];
+        const maxVisible = 5;
+        
+        if (totalPages <= maxVisible) {
+          return Array.from({ length: totalPages }, (_, i) => i + 1);
+        }
+
+        const start = Math.max(1, currentPage - Math.floor(maxVisible / 2));
+        const end = Math.min(totalPages, start + maxVisible - 1);
+
+        for (let i = start; i <= end; i++) {
+          pages.push(i);
+        }
+
+        return pages;
+      }, [currentPage, totalPages]);
+
+      const startItem = (currentPage - 1) * itemsPerPage + 1;
+      const endItem = Math.min(currentPage * itemsPerPage, totalItems);
+
+      return (
+        <div className="flex flex-col sm:flex-row justify-between items-center gap-4">
+          <div className="text-sm text-base-content/70">
+            Mostrando {startItem} a {endItem} de {totalItems} resultados
+          </div>
+          <div className="join">
+            <button 
+              onClick={() => onPageChange(1)} 
+              disabled={currentPage === 1}
+              className="join-item btn btn-sm"
+            >
+              «
+            </button>
+            <button 
+              onClick={() => onPageChange(currentPage - 1)} 
+              disabled={currentPage === 1}
+              className="join-item btn btn-sm"
+            >
+              ‹
+            </button>
+            
+            {pageNumbers.map(number => (
+              <button
+                key={number}
+                onClick={() => onPageChange(number)}
+                className={`join-item btn btn-sm ${currentPage === number ? 'btn-active' : ''}`}
+              >
+                {number}
+              </button>
+            ))}
+            
+            <button 
+              onClick={() => onPageChange(currentPage + 1)} 
+              disabled={currentPage === totalPages}
+              className="join-item btn btn-sm"
+            >
+              ›
+            </button>
+            <button 
+              onClick={() => onPageChange(totalPages)} 
+              disabled={currentPage === totalPages}
+              className="join-item btn btn-sm"
+            >
+              »
+            </button>
+          </div>
+        </div>
+      );
+    };
+
+    // Componente principal de la aplicación
+    function App() {
+      console.log('App render');
+      
+      // Estados ACTUALIZADOS (cambiar period por nomina)
+      const [allData, setAllData] = useState([]);
+      const [filterOptions, setFilterOptions] = useState({ years: [], months: [], nominas: [], employees: [] });
+      const [filters, setFilters] = useState({ year: 'Todos', month: 'Todos', nomina: 'Todos', employee: 'Todos' });
+      const [selectedEvaluation, setSelectedEvaluation] = useState(null);
+      const [activeTab, setActiveTab] = useState('resumen');
+      const [loading, setLoading] = useState(true);
+      const [isQuerying, setIsQuerying] = useState(false);
+      const [hasSearched, setHasSearched] = useState(false);
+      const [error, setError] = useState(null);
+      const [performanceFilter, setPerformanceFilter] = useState(null);
+      const [currentPage, setCurrentPage] = useState(1);
+      const [rowsPerPage, setRowsPerPage] = useState(10);
+      const [toast, setToast] = useState(null);
+      const modalRef = useRef(null);
+
+      // Funciones de utilidad
+      const showToast = useCallback((message, type = 'success') => {
+        setToast({ message, type });
+      }, []);
+
+      const closeToast = useCallback(() => {
+        setToast(null);
+      }, []);
+
+      // Validación de filtros ACTUALIZADA
+      const validateFilters = useCallback(() => {
+        if (filters.year === 'Todos' && filters.month !== 'Todos') {
+          setError('Debe seleccionar un año específico para filtrar por mes');
+          showToast('Debe seleccionar un año específico para filtrar por mes', 'warning');
+          return false;
+        }
+        return true;
+      }, [filters, showToast]);
+
+      // Manejadores de eventos optimizados
+      const handleFilterChange = useCallback((filterName, value) => {
+        setFilters(prev => ({ ...prev, [filterName]: value }));
+        if (currentPage > 1) {
+          setCurrentPage(1);
+        }
+      }, [currentPage]);
+
+      const handleEmployeeSelect = useCallback((employee) => {
+        handleFilterChange('employee', employee);
+      }, [handleFilterChange]);
+
+      const handleQuery = useCallback(() => {
+        if (!validateFilters()) return;
+
+        setIsQuerying(true);
+        setHasSearched(true);
+        setError(null);
+        setPerformanceFilter(null);
+        setCurrentPage(1);
+
+        showToast('Consultando datos...', 'info');
+
+        google.script.run
+          .withSuccessHandler(data => {
+            if (data?.error) {
+              setError(data.error);
+              showToast('Error al cargar datos: ' + data.error, 'error');
+              setAllData([]);
+            } else {
+              const dataArray = data || [];
+              setAllData(dataArray);
+              showToast(`${dataArray.length} evaluaciones cargadas exitosamente`, 'success');
+            }
+            setIsQuerying(false);
+          })
+          .withFailureHandler(err => {
+            const errorMsg = 'Error de conexión: ' + err.message;
+            setError(errorMsg);
+            showToast('Error de conexión con el servidor', 'error');
+            setIsQuerying(false);
+            setAllData([]);
+          })
+          .getFilteredEvaluationData(filters);
+      }, [filters, validateFilters, showToast]);
+
+      // Función para exportar datos
+      const handleExportData = useCallback(() => {
+        if (!filteredDataByPerformance.length) {
+          showToast('No hay datos para exportar', 'warning');
+          return;
+        }
+
+        const csvData = filteredDataByPerformance.map(item => ({
+          Fecha: new Date(item['FECHA']).toLocaleDateString('es-CO'),
+          Empleado: item['NOMBRE DEL EMPLEADO A EVALUAR'],
+          Cargo: item['CARGO DEL EMPLEADO A EVALUAR'],
+          Nomina: item['SELECCIONE NOMINA DEL EMPLEADO'],
+          Puntuacion: item['Puntuación Total'],
+          Evaluador: item['Nombre Evaluador']
+        }));
+
+        const csv = [
+          Object.keys(csvData[0]).join(','),
+          ...csvData.map(row => Object.values(row).join(','))
+        ].join('\n');
+
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = `evaluaciones_${new Date().toISOString().split('T')[0]}.csv`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+
+        showToast('Datos exportados exitosamente', 'success');
+      }, [filteredDataByPerformance, showToast]);
+
+      // Datos procesados con memoización ACTUALIZADO
+      const filteredDataByPerformance = useMemo(() => {
+        if (!performanceFilter) return allData;
+        return allData.filter(eva => {
+          const score = eva['Puntuación Total'];
+          switch(performanceFilter) {
+            case 'Deficiente': return score <= 50;
+            case 'Aceptable': return score > 50 && score <= 75;
+            case 'Bueno': return score > 75 && score <= 100;
+            case 'Excelente': return score >= 101;
+            default: return true;
+          }
+        });
+      }, [allData, performanceFilter]);
+
+      const paginatedData = useMemo(() => {
+        const startIndex = (currentPage - 1) * rowsPerPage;
+        return filteredDataByPerformance.slice(startIndex, startIndex + rowsPerPage);
+      }, [filteredDataByPerformance, currentPage, rowsPerPage]);
+
+      const totalPages = Math.ceil(filteredDataByPerformance.length / rowsPerPage);
+
+      const processedData = useMemo(() => {
+        if (!allData.length) {
+          return {
+            kpis: { total: 0, avgScore: '0.00', maxScore: 'N/A', minScore: 'N/A' },
+            charts: {}
+          };
+        }
+
+        const total = allData.length;
+        const avgScore = (allData.reduce((sum, item) => sum + parseFloat(item['Puntaje Promedio'] || 0), 0) / total).toFixed(2);
+        const allScores = allData.map(e => e['Puntuación Total']).filter(score => !isNaN(score));
+        const maxScore = allScores.length ? Math.max(...allScores) : 0;
+        const minScore = allScores.length ? Math.min(...allScores) : 0;
+
+        const distribution = { 'Deficiente': 0, 'Aceptable': 0, 'Bueno': 0, 'Excelente': 0 };
+        allData.forEach(eva => {
+          const score = eva['Puntuación Total'];
+          if (score <= 50) distribution['Deficiente']++;
+          else if (score <= 75) distribution['Aceptable']++;
+          else if (score <= 100) distribution['Bueno']++;
+          else if (score >= 101) distribution['Excelente']++;
+        });
+
+        const groupAndAverage = (key) => {
+          const grouped = allData.reduce((acc, curr) => {
+            const groupKey = curr[key] || 'N/E';
+            if (!acc[groupKey]) acc[groupKey] = { total: 0, count: 0 };
+            acc[groupKey].total += parseFloat(curr['Puntaje Promedio'] || 0);
+            acc[groupKey].count++;
+            return acc;
+          }, {});
+
+          const labels = Object.keys(grouped);
+          const values = labels.map(label => (grouped[label].total / grouped[label].count).toFixed(2));
+          return { labels, values };
+        };
+
+        // NUEVA función para agrupar por fechas
+        const groupByDate = () => {
+          const grouped = allData.reduce((acc, curr) => {
+            const date = new Date(curr['FECHA']);
+            if (!isNaN(date.getTime())) {
+              const monthYear = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+              if (!acc[monthYear]) acc[monthYear] = { total: 0, count: 0 };
+              acc[monthYear].total += parseFloat(curr['Puntaje Promedio'] || 0);
+              acc[monthYear].count++;
+            }
+            return acc;
+          }, {});
+
+          const sortedKeys = Object.keys(grouped).sort();
+          const labels = sortedKeys.map(key => {
+            const [year, month] = key.split('-');
+            return new Date(parseInt(year), parseInt(month) - 1).toLocaleDateString('es-CO', { 
+              year: 'numeric', 
+              month: 'short' 
+            });
+          });
+          const values = sortedKeys.map(key => (grouped[key].total / grouped[key].count).toFixed(2));
+          
+          return { labels, values };
+        };
+
+        return {
+          kpis: { total, avgScore, maxScore, minScore },
+          charts: {
+            distribution,
+            performanceByPayroll: groupAndAverage('SELECCIONE NOMINA DEL EMPLEADO'),
+            evaluatorAnalysis: groupAndAverage('Nombre Evaluador'),
+            historicalTrend: groupByDate() // CAMBIO: usar fechas en lugar de períodos
+          }
+        };
+      }, [allData]);
+
+      // Configuraciones de gráficos con useCallback
+      const distributionChartConfig = useCallback((data, onClick) => ({
+        type: 'doughnut',
+        data: {
+          labels: Object.keys(data || {}),
+          datasets: [{
+            data: Object.values(data || {}),
+            backgroundColor: ['#EF4444', '#F59E0B', '#3B82F6', '#10B981'],
+            borderWidth: 2,
+            borderColor: '#ffffff'
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: {
+              position: 'bottom',
+              labels: {
+                padding: 20,
+                usePointStyle: true
+              }
+            },
+            tooltip: {
+              callbacks: {
+                label: function(context) {
+                  const total = context.dataset.data.reduce((a, b) => a + b, 0);
+                  const percentage = total > 0 ? ((context.parsed / total) * 100).toFixed(1) : '0';
+                  return `${context.label}: ${context.parsed} (${percentage}%)`;
+                }
+              }
+            }
+          },
+          onClick: (evt, elements) => {
+            if (elements.length > 0 && onClick) {
+              const label = evt.chart.data.labels[elements[0].index];
+              onClick(label);
+              showToast(`Filtrado por: ${label}`, 'info');
+            } else if (onClick) {
+              onClick(null);
+            }
+          }
+        }
+      }), [showToast]);
+
+      const payrollChartConfig = useCallback((data) => ({
+        type: 'bar',
+        data: {
+          labels: data?.labels || [],
+          datasets: [{
+            label: 'Promedio',
+            data: data?.values || [],
+            backgroundColor: '#3B82F6',
+            borderRadius: 4
+          }]
+        },
+        options: {
+          indexAxis: 'y',
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false }
+          },
+          scales: {
+            x: {
+              beginAtZero: true,
+              max: 5,
+              stepSize: 1
+            }
+          }
+        }
+      }), []);
+
+      const evaluatorChartConfig = useCallback((data) => ({
+        type: 'bar',
+        data: {
+          labels: data?.labels || [],
+          datasets: [{
+            label: 'Promedio Otorgado',
+            data: data?.values || [],
+            backgroundColor: '#10B981',
+            borderRadius: 4
+          }]
+        },
+        options: {
+          indexAxis: 'y',
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false }
+          },
+          scales: {
+            x: {
+              beginAtZero: true,
+              max: 5,
+              stepSize: 1
+            }
+          }
+        }
+      }), []);
+
+      // Configuración de gráfico de tendencia ACTUALIZADA
+      const trendChartConfig = useCallback((data) => ({
+        type: 'line',
+        data: {
+          labels: data?.labels || [],
+          datasets: [{
+            label: 'Promedio Histórico por Fecha',
+            data: data?.values || [],
+            borderColor: '#F59E0B',
+            backgroundColor: 'rgba(245, 158, 11, 0.1)',
+            tension: 0.3,
+            fill: true,
+            pointBackgroundColor: '#F59E0B',
+            pointBorderColor: '#ffffff',
+            pointBorderWidth: 2,
+            pointRadius: 5
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                title: (context) => `Período: ${context[0].label}`,
+                label: (context) => `Promedio: ${context.parsed.y}`,
+                afterLabel: (context) => `Basado en fechas de evaluación`
+              }
+            }
+          },
+          scales: {
+            y: {
+              beginAtZero: true,
+              max: 5,
+              stepSize: 1,
+              title: {
+                display: true,
+                text: 'Promedio de Puntuación'
+              }
+            },
+            x: {
+              title: {
+                display: true,
+                text: 'Período (Mes/Año)'
+              }
+            }
+          }
+        }
+      }), []);
+
+      // Efectos
+      useEffect(() => {
+        if (selectedEvaluation && modalRef.current) {
+          modalRef.current.showModal();
+        }
+      }, [selectedEvaluation]);
+
+      useEffect(() => {
+        google.script.run
+          .withSuccessHandler(options => {
+            if (options.error) {
+              setError(options.error);
+              showToast('Error al cargar opciones de filtro', 'error');
+            } else {
+              setFilterOptions(options);
+            }
+            setLoading(false);
+          })
+          .withFailureHandler(err => {
+            setError(err.message);
+            showToast('Error de conexión al cargar filtros', 'error');
+            setLoading(false);
+          })
+          .getFilterOptions();
+      }, [showToast]);
+
+      // Loading state
+      if (loading) {
+        return (
+          <div className="flex flex-col justify-center items-center h-screen">
+            <span className="loading loading-spinner loading-lg mb-4"></span>
+            <p className="text-base-content/70">Cargando dashboard...</p>
+          </div>
+        );
+      }
+
+      return (
+        <div className="container mx-auto p-4 md:p-8">
+          {/* Skip link para accesibilidad */}
+          <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 bg-primary text-primary-content p-2 rounded z-50">
+            Saltar al contenido principal
+          </a>
+
+          {/* Header */}
+          <header className="mb-8">
+            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+              <div>
+                <h1 className="text-3xl md:text-4xl font-bold text-base-content">
+                  Dashboard de Evaluaciones
+                </h1>
+                <p className="text-base-content/70 mt-1">
+                  Análisis integral del desempeño del equipo
+                </p>
+              </div>
+              <div className="flex gap-2">
+                {hasSearched && filteredDataByPerformance.length > 0 && (
+                  <button 
+                    onClick={handleExportData}
+                    className="btn btn-outline btn-sm gap-2"
+                  >
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                    </svg>
+                    Exportar
+                  </button>
+                )}
+              </div>
+            </div>
+          </header>
+
+          {/* Filtros ACTUALIZADOS */}
+          <div className="card bg-base-100 shadow-xl mb-8">
+            <div className="card-body">
+              <h2 className="card-title mb-4">Filtros de Búsqueda</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 items-end">
+                {/* Año */}
+                <div className="form-control w-full">
+                  <label className="label">
+                    <span className="label-text">Año</span>
+                  </label>
+                  <select 
+                    value={filters.year} 
+                    onChange={e => handleFilterChange('year', e.target.value)}
+                    className="select select-bordered"
+                    disabled={isQuerying}
+                  >
+                    {filterOptions?.years?.map(y => (
+                      <option key={y} value={y}>{y}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Mes */}
+                <div className="form-control w-full">
+                  <label className="label">
+                    <span className="label-text">Mes</span>
+                  </label>
+                  <select 
+                    value={filters.month} 
+                    onChange={e => handleFilterChange('month', e.target.value)}
+                    className="select select-bordered"
+                    disabled={isQuerying || filters.year === 'Todos'}
+                  >
+                    {filterOptions?.months?.map(m => (
+                      <option key={m.num} value={m.num}>{m.name}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Nómina (CAMBIO: reemplaza Período) */}
+                <div className="form-control w-full">
+                  <label className="label">
+                    <span className="label-text">Nómina</span>
+                  </label>
+                  <select 
+                    value={filters.nomina} 
+                    onChange={e => handleFilterChange('nomina', e.target.value)}
+                    className="select select-bordered"
+                    disabled={isQuerying}
+                  >
+                    {filterOptions?.nominas?.map(n => (
+                      <option key={n} value={n}>{n}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Empleado */}
+                <EmployeeSearch
+                  employees={filterOptions?.employees || []}
+                  selectedEmployee={filters.employee}
+                  onEmployeeSelect={handleEmployeeSelect}
+                  disabled={isQuerying}
+                />
+
+                {/* Botón de consulta */}
+                <div className="lg:col-span-1 sm:col-span-2">
+                  <button 
+                    onClick={handleQuery} 
+                    disabled={isQuerying}
+                    className="btn btn-primary w-full h-12 gap-2"
+                  >
+                    {isQuerying ? (
+                      <>
+                        <span className="loading loading-spinner loading-sm"></span>
+                        Consultando...
+                      </>
+                    ) : (
+                      <>
+                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                        </svg>
+                        Consultar Datos
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {/* Filtros activos ACTUALIZADO */}
+              {hasSearched && (
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {Object.entries(filters).map(([key, value]) => {
+                    if (value === 'Todos') return null;
+                    return (
+                      <div key={key} className="badge badge-primary gap-2">
+                        {key}: {value}
+                        <button 
+                          onClick={() => handleFilterChange(key, 'Todos')}
+                          className="text-xs hover:text-error"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    );
+                  })}
+                  {performanceFilter && (
+                    <div className="badge badge-secondary gap-2">
+                      Rendimiento: {performanceFilter}
+                      <button 
+                        onClick={() => setPerformanceFilter(null)}
+                        className="text-xs hover:text-error"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Error Alert */}
+          {error && (
+            <div role="alert" className="alert alert-error mb-8">
+              <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L3.732 16.5c-.77.833.192 2.5 1.732 2.5z" />
+              </svg>
+              <div>
+                <h3 className="font-bold">Error</h3>
+                <p>{error}</p>
+              </div>
+            </div>
+          )}
+
+          <main id="main-content">
+            {/* Estado inicial */}
+            {!hasSearched && !isQuerying && (
+              <div className="text-center p-10 card bg-base-100 shadow-xl">
+                <div className="card-body">
+                  <div className="mx-auto w-24 h-24 mb-4 text-base-content/30">
+                    <svg fill="currentColor" viewBox="0 0 24 24">
+                      <path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 17H7v-7h2v7zm4 0h-2V7h2v10zm4 0h-2v-4h2v4z"/>
+                    </svg>
+                  </div>
+                  <h2 className="card-title justify-center text-2xl mb-2">Bienvenido al Dashboard</h2>
+                  <p className="text-base-content/70">
+                    Seleccione los filtros deseados y haga clic en "Consultar Datos" para visualizar las evaluaciones.
+                  </p>
+                  <div className="card-actions justify-center mt-4">
+                    <button 
+                      onClick={handleQuery}
+                      className="btn btn-primary gap-2"
+                    >
+                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                      </svg>
+                      Comenzar Análisis
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Loading state */}
+            {isQuerying && (
+              <div className="flex flex-col justify-center items-center p-10">
+                <span className="loading loading-infinity loading-lg mb-4"></span>
+                <p className="text-base-content/70">Cargando evaluaciones...</p>
+              </div>
+            )}
+
+            {/* Contenido principal */}
+            {hasSearched && !isQuerying && !error && (
+              paginatedData.length > 0 ? (
+                <>
+                  {/* KPIs */}
+                  <div className="stats stats-vertical lg:stats-horizontal shadow w-full mb-8 bg-base-100">
+                    <EnhancedKpiCard 
+                      title="Total Evaluaciones" 
+                      value={processedData.kpis.total}
+                      description="En el período seleccionado"
+                      icon={
+                        <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+                        </svg>
+                      }
+                    />
+                    <EnhancedKpiCard 
+                      title="Promedio General" 
+                      value={processedData.kpis.avgScore}
+                      description="Puntuación promedio"
+                      color="secondary"
+                      icon={
+                        <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                        </svg>
+                      }
+                    />
+                    <EnhancedKpiCard 
+                      title="Puntuación Máxima" 
+                      value={processedData.kpis.maxScore}
+                      description="Mejor evaluación"
+                      color="success"
+                      icon={
+                        <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                      }
+                    />
+                    <EnhancedKpiCard 
+                      title="Puntuación Mínima" 
+                      value={processedData.kpis.minScore}
+                      description="Evaluación más baja"
+                      color="warning"
+                      icon={
+                        <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                      }
+                    />
+                  </div>
+
+                  {/* Navigation Tabs */}
+                  <TabNavigation activeTab={activeTab} onTabChange={setActiveTab} />
+
+                  {/* Tab Content - Resumen */}
+                  {activeTab === 'resumen' && (
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
+                      <ChartComponent 
+                        title="Distribución del Desempeño" 
+                        description="Haga clic en una sección para filtrar"
+                        data={processedData.charts.distribution} 
+                        chartConfig={distributionChartConfig} 
+                        onClick={setPerformanceFilter} 
+                      />
+                      <ChartComponent 
+                        title="Desempeño por Nómina" 
+                        description="Promedio de puntuaciones por tipo de nómina"
+                        data={processedData.charts.performanceByPayroll} 
+                        chartConfig={payrollChartConfig} 
+                      />
+                    </div>
+                  )}
+
+                  {/* Tab Content - Análisis */}
+                  {activeTab === 'analisis' && (
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
+                      <ChartComponent 
+                        title="Análisis por Evaluador" 
+                        description="Promedio de puntuaciones otorgadas por evaluador"
+                        data={processedData.charts.evaluatorAnalysis} 
+                        chartConfig={evaluatorChartConfig} 
+                      />
+                      <ChartComponent 
+                        title="Tendencia Histórica por Fechas" 
+                        description="Evolución del desempeño basada en fechas de evaluación"
+                        data={processedData.charts.historicalTrend} 
+                        chartConfig={trendChartConfig} 
+                      />
+                    </div>
+                  )}
+
+                  {/* Tabla de datos ACTUALIZADA */}
+                  <div className="card bg-base-100 shadow-xl">
+                    <div className="card-body">
+                      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-4">
+                        <h2 className="card-title">
+                          Detalle de Evaluaciones
+                          {performanceFilter && (
+                            <span className="badge badge-secondary">{performanceFilter}</span>
+                          )}
+                        </h2>
+                        <div className="form-control">
+                          <label className="label">
+                            <span className="label-text">Mostrar:</span>
+                          </label>
+                          <select 
+                            className="select select-bordered select-sm" 
+                            value={rowsPerPage} 
+                            onChange={e => {
+                              setRowsPerPage(Number(e.target.value));
+                              setCurrentPage(1);
+                            }}
+                          >
+                            <option value="10">10 por página</option>
+                            <option value="25">25 por página</option>
+                            <option value="50">50 por página</option>
+                            <option value="100">100 por página</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div className="overflow-x-auto">
+                        <table className="table table-zebra w-full">
+                          <thead className="sticky top-0 bg-base-200">
+                            <tr>
+                              <th className="min-w-[100px]">Fecha</th>
+                              <th className="min-w-[150px]">Empleado</th>
+                              <th className="hidden sm:table-cell min-w-[120px]">Cargo</th>
+                              <th className="hidden md:table-cell">Nómina</th>
+                              <th className="min-w-[80px] text-center">Puntuación</th>
+                              <th className="hidden lg:table-cell">Evaluador</th>
+                              <th className="w-16">Acción</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {paginatedData.map((eva, index) => (
+                              <tr 
+                                key={`eval-${index}-${eva['FECHA'] || 'no-date'}`} 
+                                className="hover table-row-clickable" 
+                                onClick={() => {
+                                  console.log('Clicking row:', eva);
+                                  setSelectedEvaluation(eva);
+                                }}
+                                role="button"
+                                tabIndex="0"
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    console.log('Keyboard selection:', eva);
+                                    setSelectedEvaluation(eva);
+                                  }
+                                }}
+                              >
+                                <td>{eva['FECHA'] ? new Date(eva['FECHA']).toLocaleDateString('es-CO') : 'N/A'}</td>
+                                <td>
+                                  <div className="font-medium">{eva['NOMBRE DEL EMPLEADO A EVALUAR'] || 'N/A'}</div>
+                                  <div className="text-sm text-base-content/70 sm:hidden">
+                                    {eva['CARGO DEL EMPLEADO A EVALUAR'] || 'N/A'}
+                                  </div>
+                                </td>
+                                <td className="hidden sm:table-cell">{eva['CARGO DEL EMPLEADO A EVALUAR'] || 'N/A'}</td>
+                                <td className="hidden md:table-cell">{eva['SELECCIONE NOMINA DEL EMPLEADO'] || 'N/A'}</td>
+                                <td className="text-center">
+                                  <span className={`badge ${
+                                    (eva['Puntuación Total'] || 0) >= 101 ? 'badge-success' :
+                                    (eva['Puntuación Total'] || 0) > 75 ? 'badge-info' :
+                                    (eva['Puntuación Total'] || 0) > 50 ? 'badge-warning' : 'badge-error'
+                                  }`}>
+                                    {eva['Puntuación Total'] || '0'}
+                                  </span>
+                                </td>
+                                <td className="hidden lg:table-cell">{eva['Nombre Evaluador'] || 'N/A'}</td>
+                                <td>
+                                  <button 
+                                    className="btn btn-ghost btn-sm"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      console.log('Button click:', eva);
+                                      setSelectedEvaluation(eva);
+                                    }}
+                                  >
+                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                                    </svg>
+                                  </button>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      <div className="mt-6">
+                        <Pagination 
+                          currentPage={currentPage} 
+                          totalPages={totalPages} 
+                          onPageChange={setCurrentPage}
+                          totalItems={filteredDataByPerformance.length}
+                          itemsPerPage={rowsPerPage}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <div className="text-center p-10 card bg-base-100 shadow-xl">
+                  <div className="card-body">
+                    <div className="mx-auto w-24 h-24 mb-4 text-base-content/30">
+                      <svg fill="currentColor" viewBox="0 0 24 24">
+                        <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/>
+                      </svg>
+                    </div>
+                    <h2 className="card-title justify-center text-xl mb-2">Sin Resultados</h2>
+                    <p className="text-base-content/70 mb-4">
+                      No se encontraron evaluaciones para los filtros seleccionados.
+                    </p>
+                    <div className="card-actions justify-center">
+                      <button 
+                        onClick={() => {
+                          setFilters({ year: 'Todos', month: 'Todos', nomina: 'Todos', employee: 'Todos' });
+                          setPerformanceFilter(null);
+                        }}
+                        className="btn btn-outline gap-2"
+                      >
+                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                        </svg>
+                        Limpiar Filtros
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )
+            )}
+          </main>
+
+          {/* Modal de evaluación */}
+          <EvaluationModal 
+            evaluation={selectedEvaluation} 
+            modalRef={modalRef} 
+            onClose={() => setSelectedEvaluation(null)} 
+          />
+
+          {/* Toast notifications */}
+          <Toast toast={toast} onClose={closeToast} />
+        </div>
+      );
+    }
+
+    // Renderizar la aplicación
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
